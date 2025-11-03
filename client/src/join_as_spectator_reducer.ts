@@ -27,57 +27,40 @@ import {
   type SubscriptionEventContextInterface as __SubscriptionEventContextInterface,
   type TableHandle as __TableHandle,
 } from "spacetimedb";
-import { GameStatus } from "./game_status_type";
-// Mark import as potentially unused
-declare type __keep_GameStatus = GameStatus;
 
-
-export type GameRoom = {
+export type JoinAsSpectator = {
   roomId: number,
-  roomName: string,
-  passwordHash: string,
-  creator: __Identity,
-  forcedJumps: boolean,
-  multiJump: boolean,
-  status: GameStatus,
-  createdAt: __Timestamp,
+  password: string,
 };
-let _cached_GameRoom_type_value: __AlgebraicTypeType | null = null;
+let _cached_JoinAsSpectator_type_value: __AlgebraicTypeType | null = null;
 
 /**
  * An object for generated helper functions.
  */
-export const GameRoom = {
+export const JoinAsSpectator = {
   /**
   * A function which returns this type represented as an AlgebraicType.
   * This function is derived from the AlgebraicType used to generate this type.
   */
   getTypeScriptAlgebraicType(): __AlgebraicTypeType {
-    if (_cached_GameRoom_type_value) return _cached_GameRoom_type_value;
-    _cached_GameRoom_type_value = __AlgebraicTypeValue.Product({ elements: [] });
-    _cached_GameRoom_type_value.value.elements.push(
+    if (_cached_JoinAsSpectator_type_value) return _cached_JoinAsSpectator_type_value;
+    _cached_JoinAsSpectator_type_value = __AlgebraicTypeValue.Product({ elements: [] });
+    _cached_JoinAsSpectator_type_value.value.elements.push(
       { name: "roomId", algebraicType: __AlgebraicTypeValue.U32 },
-      { name: "roomName", algebraicType: __AlgebraicTypeValue.String },
-      { name: "passwordHash", algebraicType: __AlgebraicTypeValue.String },
-      { name: "creator", algebraicType: __AlgebraicTypeValue.createIdentityType() },
-      { name: "forcedJumps", algebraicType: __AlgebraicTypeValue.Bool },
-      { name: "multiJump", algebraicType: __AlgebraicTypeValue.Bool },
-      { name: "status", algebraicType: GameStatus.getTypeScriptAlgebraicType() },
-      { name: "createdAt", algebraicType: __AlgebraicTypeValue.createTimestampType() },
+      { name: "password", algebraicType: __AlgebraicTypeValue.String },
     );
-    return _cached_GameRoom_type_value;
+    return _cached_JoinAsSpectator_type_value;
   },
 
-  serialize(writer: __BinaryWriter, value: GameRoom): void {
-    __AlgebraicTypeValue.serializeValue(writer, GameRoom.getTypeScriptAlgebraicType(), value);
+  serialize(writer: __BinaryWriter, value: JoinAsSpectator): void {
+    __AlgebraicTypeValue.serializeValue(writer, JoinAsSpectator.getTypeScriptAlgebraicType(), value);
   },
 
-  deserialize(reader: __BinaryReader): GameRoom {
-    return __AlgebraicTypeValue.deserializeValue(reader, GameRoom.getTypeScriptAlgebraicType());
+  deserialize(reader: __BinaryReader): JoinAsSpectator {
+    return __AlgebraicTypeValue.deserializeValue(reader, JoinAsSpectator.getTypeScriptAlgebraicType());
   },
 
 }
 
-export default GameRoom;
-
+export default JoinAsSpectator;
 

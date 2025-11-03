@@ -31,18 +31,28 @@ import {
 } from "spacetimedb";
 
 // Import and reexport all reducer arg types
+import { CleanupOldRooms } from "./cleanup_old_rooms_reducer.ts";
+export { CleanupOldRooms };
 import { ClientConnected } from "./client_connected_reducer.ts";
 export { ClientConnected };
 import { ClientDisconnected } from "./client_disconnected_reducer.ts";
 export { ClientDisconnected };
 import { CreateRoom } from "./create_room_reducer.ts";
 export { CreateRoom };
+import { DeleteNotification } from "./delete_notification_reducer.ts";
+export { DeleteNotification };
+import { DeleteRoom } from "./delete_room_reducer.ts";
+export { DeleteRoom };
+import { JoinAsSpectator } from "./join_as_spectator_reducer.ts";
+export { JoinAsSpectator };
 import { JoinRoom } from "./join_room_reducer.ts";
 export { JoinRoom };
 import { LeaveRoom } from "./leave_room_reducer.ts";
 export { LeaveRoom };
 import { MakeMove } from "./make_move_reducer.ts";
 export { MakeMove };
+import { MarkNotificationAsRead } from "./mark_notification_as_read_reducer.ts";
+export { MarkNotificationAsRead };
 import { SetName } from "./set_name_reducer.ts";
 export { SetName };
 
@@ -55,6 +65,10 @@ import { GameRoomTableHandle } from "./game_room_table.ts";
 export { GameRoomTableHandle };
 import { MoveHistoryTableHandle } from "./move_history_table.ts";
 export { MoveHistoryTableHandle };
+import { NotificationTableHandle } from "./notification_table.ts";
+export { NotificationTableHandle };
+import { PlayerStatsTableHandle } from "./player_stats_table.ts";
+export { PlayerStatsTableHandle };
 import { RoomMemberTableHandle } from "./room_member_table.ts";
 export { RoomMemberTableHandle };
 import { UserTableHandle } from "./user_table.ts";
@@ -71,12 +85,18 @@ import { GameStatus } from "./game_status_type.ts";
 export { GameStatus };
 import { MoveHistory } from "./move_history_type.ts";
 export { MoveHistory };
+import { Notification } from "./notification_type.ts";
+export { Notification };
+import { NotificationType } from "./notification_type_type.ts";
+export { NotificationType };
 import { PieceColor } from "./piece_color_type.ts";
 export { PieceColor };
 import { PieceType } from "./piece_type_type.ts";
 export { PieceType };
 import { PlayerRole } from "./player_role_type.ts";
 export { PlayerRole };
+import { PlayerStats } from "./player_stats_type.ts";
+export { PlayerStats };
 import { RoomMember } from "./room_member_type.ts";
 export { RoomMember };
 import { User } from "./user_type.ts";
@@ -120,6 +140,24 @@ const REMOTE_MODULE = {
         colType: (MoveHistory.getTypeScriptAlgebraicType() as __AlgebraicTypeVariants.Product).value.elements[0].algebraicType,
       },
     },
+    notification: {
+      tableName: "notification" as const,
+      rowType: Notification.getTypeScriptAlgebraicType(),
+      primaryKey: "notificationId",
+      primaryKeyInfo: {
+        colName: "notificationId",
+        colType: (Notification.getTypeScriptAlgebraicType() as __AlgebraicTypeVariants.Product).value.elements[0].algebraicType,
+      },
+    },
+    player_stats: {
+      tableName: "player_stats" as const,
+      rowType: PlayerStats.getTypeScriptAlgebraicType(),
+      primaryKey: "playerId",
+      primaryKeyInfo: {
+        colName: "playerId",
+        colType: (PlayerStats.getTypeScriptAlgebraicType() as __AlgebraicTypeVariants.Product).value.elements[0].algebraicType,
+      },
+    },
     room_member: {
       tableName: "room_member" as const,
       rowType: RoomMember.getTypeScriptAlgebraicType(),
@@ -140,6 +178,10 @@ const REMOTE_MODULE = {
     },
   },
   reducers: {
+    CleanupOldRooms: {
+      reducerName: "CleanupOldRooms",
+      argsType: CleanupOldRooms.getTypeScriptAlgebraicType(),
+    },
     ClientConnected: {
       reducerName: "ClientConnected",
       argsType: ClientConnected.getTypeScriptAlgebraicType(),
@@ -152,6 +194,18 @@ const REMOTE_MODULE = {
       reducerName: "CreateRoom",
       argsType: CreateRoom.getTypeScriptAlgebraicType(),
     },
+    DeleteNotification: {
+      reducerName: "DeleteNotification",
+      argsType: DeleteNotification.getTypeScriptAlgebraicType(),
+    },
+    DeleteRoom: {
+      reducerName: "DeleteRoom",
+      argsType: DeleteRoom.getTypeScriptAlgebraicType(),
+    },
+    JoinAsSpectator: {
+      reducerName: "JoinAsSpectator",
+      argsType: JoinAsSpectator.getTypeScriptAlgebraicType(),
+    },
     JoinRoom: {
       reducerName: "JoinRoom",
       argsType: JoinRoom.getTypeScriptAlgebraicType(),
@@ -163,6 +217,10 @@ const REMOTE_MODULE = {
     MakeMove: {
       reducerName: "MakeMove",
       argsType: MakeMove.getTypeScriptAlgebraicType(),
+    },
+    MarkNotificationAsRead: {
+      reducerName: "MarkNotificationAsRead",
+      argsType: MarkNotificationAsRead.getTypeScriptAlgebraicType(),
     },
     SetName: {
       reducerName: "SetName",
@@ -198,17 +256,34 @@ const REMOTE_MODULE = {
 
 // A type representing all the possible variants of a reducer.
 export type Reducer = never
+| { name: "CleanupOldRooms", args: CleanupOldRooms }
 | { name: "ClientConnected", args: ClientConnected }
 | { name: "ClientDisconnected", args: ClientDisconnected }
 | { name: "CreateRoom", args: CreateRoom }
+| { name: "DeleteNotification", args: DeleteNotification }
+| { name: "DeleteRoom", args: DeleteRoom }
+| { name: "JoinAsSpectator", args: JoinAsSpectator }
 | { name: "JoinRoom", args: JoinRoom }
 | { name: "LeaveRoom", args: LeaveRoom }
 | { name: "MakeMove", args: MakeMove }
+| { name: "MarkNotificationAsRead", args: MarkNotificationAsRead }
 | { name: "SetName", args: SetName }
 ;
 
 export class RemoteReducers {
   constructor(private connection: __DbConnectionImpl, private setCallReducerFlags: SetReducerFlags) {}
+
+  cleanupOldRooms() {
+    this.connection.callReducer("CleanupOldRooms", new Uint8Array(0), this.setCallReducerFlags.cleanupOldRoomsFlags);
+  }
+
+  onCleanupOldRooms(callback: (ctx: ReducerEventContext) => void) {
+    this.connection.onReducer("CleanupOldRooms", callback);
+  }
+
+  removeOnCleanupOldRooms(callback: (ctx: ReducerEventContext) => void) {
+    this.connection.offReducer("CleanupOldRooms", callback);
+  }
 
   onClientConnected(callback: (ctx: ReducerEventContext) => void) {
     this.connection.onReducer("ClientConnected", callback);
@@ -240,6 +315,54 @@ export class RemoteReducers {
 
   removeOnCreateRoom(callback: (ctx: ReducerEventContext, roomName: string, password: string, forcedJumps: boolean, multiJump: boolean) => void) {
     this.connection.offReducer("CreateRoom", callback);
+  }
+
+  deleteNotification(notificationId: number) {
+    const __args = { notificationId };
+    let __writer = new __BinaryWriter(1024);
+    DeleteNotification.serialize(__writer, __args);
+    let __argsBuffer = __writer.getBuffer();
+    this.connection.callReducer("DeleteNotification", __argsBuffer, this.setCallReducerFlags.deleteNotificationFlags);
+  }
+
+  onDeleteNotification(callback: (ctx: ReducerEventContext, notificationId: number) => void) {
+    this.connection.onReducer("DeleteNotification", callback);
+  }
+
+  removeOnDeleteNotification(callback: (ctx: ReducerEventContext, notificationId: number) => void) {
+    this.connection.offReducer("DeleteNotification", callback);
+  }
+
+  deleteRoom(roomId: number) {
+    const __args = { roomId };
+    let __writer = new __BinaryWriter(1024);
+    DeleteRoom.serialize(__writer, __args);
+    let __argsBuffer = __writer.getBuffer();
+    this.connection.callReducer("DeleteRoom", __argsBuffer, this.setCallReducerFlags.deleteRoomFlags);
+  }
+
+  onDeleteRoom(callback: (ctx: ReducerEventContext, roomId: number) => void) {
+    this.connection.onReducer("DeleteRoom", callback);
+  }
+
+  removeOnDeleteRoom(callback: (ctx: ReducerEventContext, roomId: number) => void) {
+    this.connection.offReducer("DeleteRoom", callback);
+  }
+
+  joinAsSpectator(roomId: number, password: string) {
+    const __args = { roomId, password };
+    let __writer = new __BinaryWriter(1024);
+    JoinAsSpectator.serialize(__writer, __args);
+    let __argsBuffer = __writer.getBuffer();
+    this.connection.callReducer("JoinAsSpectator", __argsBuffer, this.setCallReducerFlags.joinAsSpectatorFlags);
+  }
+
+  onJoinAsSpectator(callback: (ctx: ReducerEventContext, roomId: number, password: string) => void) {
+    this.connection.onReducer("JoinAsSpectator", callback);
+  }
+
+  removeOnJoinAsSpectator(callback: (ctx: ReducerEventContext, roomId: number, password: string) => void) {
+    this.connection.offReducer("JoinAsSpectator", callback);
   }
 
   joinRoom(roomId: number, password: string) {
@@ -290,6 +413,22 @@ export class RemoteReducers {
     this.connection.offReducer("MakeMove", callback);
   }
 
+  markNotificationAsRead(notificationId: number) {
+    const __args = { notificationId };
+    let __writer = new __BinaryWriter(1024);
+    MarkNotificationAsRead.serialize(__writer, __args);
+    let __argsBuffer = __writer.getBuffer();
+    this.connection.callReducer("MarkNotificationAsRead", __argsBuffer, this.setCallReducerFlags.markNotificationAsReadFlags);
+  }
+
+  onMarkNotificationAsRead(callback: (ctx: ReducerEventContext, notificationId: number) => void) {
+    this.connection.onReducer("MarkNotificationAsRead", callback);
+  }
+
+  removeOnMarkNotificationAsRead(callback: (ctx: ReducerEventContext, notificationId: number) => void) {
+    this.connection.offReducer("MarkNotificationAsRead", callback);
+  }
+
   setName(name: string) {
     const __args = { name };
     let __writer = new __BinaryWriter(1024);
@@ -309,9 +448,29 @@ export class RemoteReducers {
 }
 
 export class SetReducerFlags {
+  cleanupOldRoomsFlags: __CallReducerFlags = 'FullUpdate';
+  cleanupOldRooms(flags: __CallReducerFlags) {
+    this.cleanupOldRoomsFlags = flags;
+  }
+
   createRoomFlags: __CallReducerFlags = 'FullUpdate';
   createRoom(flags: __CallReducerFlags) {
     this.createRoomFlags = flags;
+  }
+
+  deleteNotificationFlags: __CallReducerFlags = 'FullUpdate';
+  deleteNotification(flags: __CallReducerFlags) {
+    this.deleteNotificationFlags = flags;
+  }
+
+  deleteRoomFlags: __CallReducerFlags = 'FullUpdate';
+  deleteRoom(flags: __CallReducerFlags) {
+    this.deleteRoomFlags = flags;
+  }
+
+  joinAsSpectatorFlags: __CallReducerFlags = 'FullUpdate';
+  joinAsSpectator(flags: __CallReducerFlags) {
+    this.joinAsSpectatorFlags = flags;
   }
 
   joinRoomFlags: __CallReducerFlags = 'FullUpdate';
@@ -327,6 +486,11 @@ export class SetReducerFlags {
   makeMoveFlags: __CallReducerFlags = 'FullUpdate';
   makeMove(flags: __CallReducerFlags) {
     this.makeMoveFlags = flags;
+  }
+
+  markNotificationAsReadFlags: __CallReducerFlags = 'FullUpdate';
+  markNotificationAsRead(flags: __CallReducerFlags) {
+    this.markNotificationAsReadFlags = flags;
   }
 
   setNameFlags: __CallReducerFlags = 'FullUpdate';
@@ -357,6 +521,16 @@ export class RemoteTables {
   get moveHistory(): MoveHistoryTableHandle<'move_history'> {
     // clientCache is a private property
     return new MoveHistoryTableHandle((this.connection as unknown as { clientCache: __ClientCache }).clientCache.getOrCreateTable<MoveHistory>(REMOTE_MODULE.tables.move_history));
+  }
+
+  get notification(): NotificationTableHandle<'notification'> {
+    // clientCache is a private property
+    return new NotificationTableHandle((this.connection as unknown as { clientCache: __ClientCache }).clientCache.getOrCreateTable<Notification>(REMOTE_MODULE.tables.notification));
+  }
+
+  get playerStats(): PlayerStatsTableHandle<'player_stats'> {
+    // clientCache is a private property
+    return new PlayerStatsTableHandle((this.connection as unknown as { clientCache: __ClientCache }).clientCache.getOrCreateTable<PlayerStats>(REMOTE_MODULE.tables.player_stats));
   }
 
   get roomMember(): RoomMemberTableHandle<'room_member'> {

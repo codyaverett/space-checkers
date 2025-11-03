@@ -1,5 +1,7 @@
+import { useState, useEffect, useRef } from 'react';
 import { GameBoard } from './GameBoard';
 import { PlayersList } from './PlayersList';
+import { MoveHistory } from './MoveHistory';
 
 interface GameRoomProps {
   connection: any;
@@ -12,6 +14,8 @@ interface GameRoomProps {
   onLeaveRoom: () => void;
 }
 
+type TabType = 'players' | 'board' | 'history';
+
 export function GameRoom({
   connection,
   room,
@@ -22,6 +26,11 @@ export function GameRoom({
   currentUserIdentity,
   onLeaveRoom,
 }: GameRoomProps) {
+  const [activeTab, setActiveTab] = useState<TabType>('board');
+  const [isMobile, setIsMobile] = useState(false);
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const touchStartX = useRef(0);
+
   console.log('GameRoom render:', {
     room,
     game,
@@ -36,6 +45,43 @@ export function GameRoom({
   );
 
   const isSpectator = currentMember?.role?.tag === 'Spectator';
+
+  // Detect mobile screen size
+  useEffect(() => {
+    const checkMobile = () => {
+      setIsMobile(window.innerWidth <= 768);
+    };
+
+    checkMobile();
+    window.addEventListener('resize', checkMobile);
+
+    return () => window.removeEventListener('resize', checkMobile);
+  }, []);
+
+  // Swipe gesture handling for tabs
+  const handleTouchStart = (e: React.TouchEvent) => {
+    touchStartX.current = e.touches[0].clientX;
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    if (!isMobile) return;
+
+    const touchEndX = e.changedTouches[0].clientX;
+    const diff = touchStartX.current - touchEndX;
+
+    // Swipe threshold
+    if (Math.abs(diff) > 50) {
+      if (diff > 0) {
+        // Swipe left - next tab
+        if (activeTab === 'players') setActiveTab('board');
+        else if (activeTab === 'board') setActiveTab('history');
+      } else {
+        // Swipe right - previous tab
+        if (activeTab === 'history') setActiveTab('board');
+        else if (activeTab === 'board') setActiveTab('players');
+      }
+    }
+  };
 
   const getStatusText = (status: any) => {
     if (!status?.tag) return 'Unknown';
@@ -83,6 +129,55 @@ export function GameRoom({
     return 'Unknown';
   };
 
+  const renderGameBoard = () => {
+    if (room.status?.tag === 'Waiting') {
+      return (
+        <div className="loading">
+          <h3>Waiting for another player to join...</h3>
+          <div className="spinner"></div>
+        </div>
+      );
+    } else if (room.status?.tag === 'InProgress' && game) {
+      return (
+        <GameBoard
+          connection={connection}
+          gameId={game.gameId}
+          pieces={pieces}
+          game={game}
+          currentUserIdentity={currentUserIdentity}
+          isSpectator={isSpectator}
+        />
+      );
+    } else if (room.status?.tag === 'Finished') {
+      return (
+        <div className="board-container">
+          <div className="winner-announcement">
+            Game Over! Winner: {getWinnerName()}
+          </div>
+          {game && (
+            <GameBoard
+              connection={connection}
+              gameId={game.gameId}
+              pieces={pieces}
+              game={game}
+              currentUserIdentity={currentUserIdentity}
+              isSpectator={true}
+            />
+          )}
+        </div>
+      );
+    }
+    return null;
+  };
+
+  const renderMoveHistory = () => (
+    <MoveHistory
+      moves={moves}
+      members={members}
+      currentUserIdentity={currentUserIdentity}
+    />
+  );
+
   return (
     <div className="game-room">
       <div className="game-header">
@@ -100,75 +195,69 @@ export function GameRoom({
         </button>
       </div>
 
-      <div className="game-content">
-        <PlayersList
-          members={members}
-          currentTurn={game?.currentTurn}
-          currentUserIdentity={currentUserIdentity}
-        />
-
-        <div>
-          {room.status?.tag === 'Waiting' ? (
-            <div className="loading">
-              <h3>Waiting for another player to join...</h3>
-              <div className="spinner"></div>
-            </div>
-          ) : room.status?.tag === 'InProgress' && game ? (
-            <GameBoard
-              connection={connection}
-              gameId={game.gameId}
-              pieces={pieces}
-              game={game}
-              currentUserIdentity={currentUserIdentity}
-              isSpectator={isSpectator}
-            />
-          ) : room.status?.tag === 'Finished' ? (
-            <div className="board-container">
-              <div className="winner-announcement">
-                Game Over! Winner: {getWinnerName()}
-              </div>
-              {game && (
-                <GameBoard
-                  connection={connection}
-                  gameId={game.gameId}
-                  pieces={pieces}
-                  game={game}
-                  currentUserIdentity={currentUserIdentity}
-                  isSpectator={true}
-                />
-              )}
-            </div>
-          ) : null}
+      {/* Mobile Tab Navigation */}
+      {isMobile && (
+        <div className="tab-navigation">
+          <button
+            className={`tab-button ${activeTab === 'players' ? 'active' : ''}`}
+            onClick={() => setActiveTab('players')}
+          >
+            👥 Players
+          </button>
+          <button
+            className={`tab-button ${activeTab === 'board' ? 'active' : ''}`}
+            onClick={() => setActiveTab('board')}
+          >
+            🎮 Board
+          </button>
+          <button
+            className={`tab-button ${activeTab === 'history' ? 'active' : ''}`}
+            onClick={() => setActiveTab('history')}
+          >
+            📜 History
+          </button>
         </div>
+      )}
 
-        <div className="game-status">
-          <h3>Move History</h3>
-          <div className="move-history">
-            {moves.length === 0 ? (
-              <p>No moves yet</p>
-            ) : (
-              moves
-                .sort((a, b) => b.moveId - a.moveId)
-                .map((move) => {
-                  const playerMember = members.find(
-                    (m) => m.playerIdentity.toHexString() === move.player.toHexString()
-                  );
-                  const playerColor = playerMember?.color?.tag === 'Red' ? 'Red' : 'Black';
+      <div
+        ref={tabsRef}
+        className={`game-content ${isMobile ? 'mobile-tabs' : ''}`}
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+      >
+        {/* Desktop: Show all three columns */}
+        {!isMobile && (
+          <>
+            <PlayersList
+              members={members}
+              currentTurn={game?.currentTurn}
+              currentUserIdentity={currentUserIdentity}
+            />
+            <div>{renderGameBoard()}</div>
+            {renderMoveHistory()}
+          </>
+        )}
 
-                  return (
-                    <div
-                      key={move.moveId}
-                      className={`move-item ${move.wasCapture ? 'capture' : ''}`}
-                    >
-                      {playerColor}: ({move.fromRow},{move.fromCol}) → ({move.toRow},
-                      {move.toCol})
-                      {move.wasCapture && ' 💥'}
-                    </div>
-                  );
-                })
+        {/* Mobile: Show only active tab */}
+        {isMobile && (
+          <div className="tab-content">
+            {activeTab === 'players' && (
+              <div className="tab-panel">
+                <PlayersList
+                  members={members}
+                  currentTurn={game?.currentTurn}
+                  currentUserIdentity={currentUserIdentity}
+                />
+              </div>
+            )}
+            {activeTab === 'board' && (
+              <div className="tab-panel">{renderGameBoard()}</div>
+            )}
+            {activeTab === 'history' && (
+              <div className="tab-panel">{renderMoveHistory()}</div>
             )}
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

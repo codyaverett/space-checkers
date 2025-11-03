@@ -33,6 +33,16 @@ public enum PieceColor
     Black
 }
 
+[SpacetimeDB.Type]
+public enum NotificationType
+{
+    GameStarted,
+    YourTurn,
+    PlayerJoined,
+    GameFinished,
+    OpponentLeft
+}
+
 // User table - tracks connected users
 [SpacetimeDB.Table(Name = "user", Public = true)]
 public partial struct User
@@ -57,6 +67,7 @@ public partial struct GameRoom
     public bool MultiJump;
     public GameStatus Status;
     public SpacetimeDB.Timestamp CreatedAt;
+    public SpacetimeDB.Timestamp LastActivityAt;
 }
 
 // RoomMember table - associates users with rooms and assigns roles
@@ -120,6 +131,37 @@ public partial struct MoveHistory
     public SpacetimeDB.Timestamp Timestamp;
 }
 
+// Notification table - user notifications for game events
+[SpacetimeDB.Table(Name = "notification", Public = true)]
+public partial struct Notification
+{
+    [SpacetimeDB.AutoInc]
+    [SpacetimeDB.PrimaryKey]
+    public uint NotificationId;
+    public Identity UserId;
+    public NotificationType Type;
+    public string Message;
+    public uint? RoomId; // Optional room reference
+    public bool IsRead;
+    public SpacetimeDB.Timestamp CreatedAt;
+}
+
+// Player statistics table - tracks player performance
+[SpacetimeDB.Table(Name = "player_stats", Public = true)]
+public partial struct PlayerStats
+{
+    [SpacetimeDB.PrimaryKey]
+    public Identity PlayerId;
+    public uint TotalGames;
+    public uint Wins;
+    public uint Losses;
+    public uint Draws;
+    public uint TotalMoves;
+    public uint TotalCaptures;
+    public SpacetimeDB.Timestamp LastPlayed;
+    public SpacetimeDB.Timestamp CreatedAt;
+}
+
 public static partial class Module
 {
     // Simple password hashing (for production, use proper bcrypt/argon2)
@@ -131,6 +173,62 @@ public static partial class Module
     private static bool VerifyPassword(string password, string hash)
     {
         return HashPassword(password) == hash;
+    }
+
+    // Helper: Create notification for a user
+    private static void CreateNotification(ReducerContext ctx, Identity userId, NotificationType type, string message, uint? roomId = null)
+    {
+        ctx.Db.notification.Insert(new Notification
+        {
+            UserId = userId,
+            Type = type,
+            Message = message,
+            RoomId = roomId,
+            IsRead = false,
+            CreatedAt = ctx.Timestamp
+        });
+    }
+
+    // Helper: Initialize player stats if they don't exist
+    private static void EnsurePlayerStats(ReducerContext ctx, Identity playerId)
+    {
+        var stats = ctx.Db.player_stats.PlayerId.Find(playerId);
+        if (!stats.HasValue)
+        {
+            ctx.Db.player_stats.Insert(new PlayerStats
+            {
+                PlayerId = playerId,
+                TotalGames = 0,
+                Wins = 0,
+                Losses = 0,
+                Draws = 0,
+                TotalMoves = 0,
+                TotalCaptures = 0,
+                LastPlayed = ctx.Timestamp,
+                CreatedAt = ctx.Timestamp
+            });
+        }
+    }
+
+    // Helper: Update player stats after a game
+    private static void UpdatePlayerStats(ReducerContext ctx, Identity playerId, bool won, bool draw, uint movesCount, uint capturesCount)
+    {
+        EnsurePlayerStats(ctx, playerId);
+
+        var stats = ctx.Db.player_stats.PlayerId.Find(playerId);
+        if (stats.HasValue)
+        {
+            var updated = stats.Value;
+            updated.TotalGames += 1;
+            if (won) updated.Wins += 1;
+            else if (draw) updated.Draws += 1;
+            else updated.Losses += 1;
+            updated.TotalMoves += movesCount;
+            updated.TotalCaptures += capturesCount;
+            updated.LastPlayed = ctx.Timestamp;
+
+            ctx.Db.player_stats.PlayerId.Update(updated);
+        }
     }
 
     // Lifecycle: Client connected
@@ -231,7 +329,8 @@ public static partial class Module
             ForcedJumps = forcedJumps,
             MultiJump = multiJump,
             Status = GameStatus.Waiting,
-            CreatedAt = ctx.Timestamp
+            CreatedAt = ctx.Timestamp,
+            LastActivityAt = ctx.Timestamp
         };
 
         ctx.Db.game_room.Insert(room);
@@ -310,6 +409,17 @@ public static partial class Module
             Color = color
         });
 
+        // Update room activity timestamp
+        var updatedRoom = room.Value;
+        updatedRoom.LastActivityAt = ctx.Timestamp;
+        ctx.Db.game_room.RoomId.Update(updatedRoom);
+
+        // Notify room creator when someone joins
+        if (role == PlayerRole.Player)
+        {
+            CreateNotification(ctx, room.Value.Creator, NotificationType.PlayerJoined, $"A player joined {room.Value.RoomName}!", roomId);
+        }
+
         // If we now have 2 players, start the game
         if (role == PlayerRole.Player && players.Count == 1)
         {
@@ -322,6 +432,54 @@ public static partial class Module
         }
 
         Log.Info($"User {ctx.Sender} joined room {roomId} as {role}");
+    }
+
+    // Join a room as a spectator (watch only)
+    [Reducer]
+    public static void JoinAsSpectator(ReducerContext ctx, uint roomId, string password)
+    {
+        Log.Info($"JoinAsSpectator called: roomId={roomId}, user={ctx.Sender}");
+
+        var room = ctx.Db.game_room.RoomId.Find(roomId);
+        if (!room.HasValue)
+        {
+            Log.Error("Room not found");
+            throw new Exception("Room not found");
+        }
+
+        // Verify password
+        if (!VerifyPassword(password, room.Value.PasswordHash))
+        {
+            Log.Error($"Invalid password for room {roomId}");
+            throw new Exception("Invalid password");
+        }
+
+        // Check if already in this room
+        var existing = ctx.Db.room_member.Iter()
+            .FirstOrDefault(m => m.RoomId == roomId && m.PlayerIdentity == ctx.Sender);
+
+        if (existing.MemberId != 0)
+        {
+            Log.Info($"User already in room {roomId} with memberId {existing.MemberId}");
+            throw new Exception("Already in this room");
+        }
+
+        // Always join as spectator
+        ctx.Db.room_member.Insert(new RoomMember
+        {
+            RoomId = roomId,
+            PlayerIdentity = ctx.Sender,
+            Role = PlayerRole.Spectator,
+            PlayerSlot = null,
+            Color = null
+        });
+
+        // Update room activity timestamp
+        var updatedRoom = room.Value;
+        updatedRoom.LastActivityAt = ctx.Timestamp;
+        ctx.Db.game_room.RoomId.Update(updatedRoom);
+
+        Log.Info($"User {ctx.Sender} joined room {roomId} as spectator");
     }
 
     // Leave a room
@@ -353,15 +511,210 @@ public static partial class Module
                 {
                     var updatedGame = game.Value;
                     // Other player wins by forfeit
-                    updatedGame.Winner = (updatedGame.Player1 == ctx.Sender)
-                        ? updatedGame.Player2.ToString()
-                        : updatedGame.Player1.ToString();
+                    var winner = (updatedGame.Player1 == ctx.Sender)
+                        ? updatedGame.Player2
+                        : updatedGame.Player1;
+                    var loser = ctx.Sender;
+
+                    updatedGame.Winner = winner.ToString();
                     ctx.Db.game.GameId.Update(updatedGame);
+
+                    // Update player stats for both players
+                    var moves = ctx.Db.move_history.Iter()
+                        .Where(m => m.GameId == roomId)
+                        .ToList();
+
+                    var winnerMoves = (uint)moves.Count(m => m.Player == winner);
+                    var loserMoves = (uint)moves.Count(m => m.Player == loser);
+                    var winnerCaptures = (uint)moves.Count(m => m.Player == winner && m.WasCapture);
+                    var loserCaptures = (uint)moves.Count(m => m.Player == loser && m.WasCapture);
+
+                    UpdatePlayerStats(ctx, winner, won: true, draw: false, winnerMoves, winnerCaptures);
+                    UpdatePlayerStats(ctx, loser, won: false, draw: false, loserMoves, loserCaptures);
                 }
             }
         }
 
         Log.Info($"User {ctx.Sender} left room {roomId}");
+    }
+
+    // Delete a room (only the creator can delete)
+    [Reducer]
+    public static void DeleteRoom(ReducerContext ctx, uint roomId)
+    {
+        var room = ctx.Db.game_room.RoomId.Find(roomId);
+        if (!room.HasValue)
+        {
+            throw new Exception("Room not found");
+        }
+
+        // Verify caller is the room creator
+        if (room.Value.Creator != ctx.Sender)
+        {
+            throw new Exception("Only the room creator can delete this room");
+        }
+
+        // Delete all associated data (cascade delete)
+
+        // 1. Delete room members
+        var members = ctx.Db.room_member.Iter()
+            .Where(m => m.RoomId == roomId)
+            .ToList();
+        foreach (var member in members)
+        {
+            ctx.Db.room_member.MemberId.Delete(member.MemberId);
+        }
+
+        // 2. Delete move history
+        var moves = ctx.Db.move_history.Iter()
+            .Where(m => m.GameId == roomId)
+            .ToList();
+        foreach (var move in moves)
+        {
+            ctx.Db.move_history.MoveId.Delete(move.MoveId);
+        }
+
+        // 3. Delete checkers pieces
+        var pieces = ctx.Db.checkers_piece.Iter()
+            .Where(p => p.GameId == roomId)
+            .ToList();
+        foreach (var piece in pieces)
+        {
+            ctx.Db.checkers_piece.PieceId.Delete(piece.PieceId);
+        }
+
+        // 4. Delete game record (if exists)
+        var game = ctx.Db.game.GameId.Find(roomId);
+        if (game.HasValue)
+        {
+            ctx.Db.game.GameId.Delete(roomId);
+        }
+
+        // 5. Finally, delete the room itself
+        ctx.Db.game_room.RoomId.Delete(roomId);
+
+        Log.Info($"Room {roomId} deleted by creator {ctx.Sender}");
+    }
+
+    // Cleanup old rooms (called periodically by clients)
+    // Deletes: Waiting rooms > 30 min old, Finished rooms > 2 hours old
+    [Reducer]
+    public static void CleanupOldRooms(ReducerContext ctx)
+    {
+        const long WAITING_TIMEOUT_MICROS = 30L * 60 * 1000 * 1000; // 30 minutes in microseconds
+        const long FINISHED_TIMEOUT_MICROS = 2L * 60 * 60 * 1000 * 1000; // 2 hours in microseconds
+
+        var currentTime = ctx.Timestamp;
+        var roomsToDelete = new System.Collections.Generic.List<uint>();
+
+        foreach (var room in ctx.Db.game_room.Iter())
+        {
+            var age = currentTime.MicrosecondsSinceUnixEpoch - room.LastActivityAt.MicrosecondsSinceUnixEpoch;
+            bool shouldDelete = false;
+
+            if (room.Status == GameStatus.Waiting && age > WAITING_TIMEOUT_MICROS)
+            {
+                shouldDelete = true;
+                Log.Info($"Marking waiting room {room.RoomId} for deletion (age: {age / 1000000} seconds)");
+            }
+            else if (room.Status == GameStatus.Finished && age > FINISHED_TIMEOUT_MICROS)
+            {
+                shouldDelete = true;
+                Log.Info($"Marking finished room {room.RoomId} for deletion (age: {age / 1000000} seconds)");
+            }
+
+            if (shouldDelete)
+            {
+                roomsToDelete.Add(room.RoomId);
+            }
+        }
+
+        // Delete old rooms
+        foreach (var roomId in roomsToDelete)
+        {
+            // Delete room members
+            var members = ctx.Db.room_member.Iter()
+                .Where(m => m.RoomId == roomId)
+                .ToList();
+            foreach (var member in members)
+            {
+                ctx.Db.room_member.MemberId.Delete(member.MemberId);
+            }
+
+            // Delete move history
+            var moves = ctx.Db.move_history.Iter()
+                .Where(m => m.GameId == roomId)
+                .ToList();
+            foreach (var move in moves)
+            {
+                ctx.Db.move_history.MoveId.Delete(move.MoveId);
+            }
+
+            // Delete checkers pieces
+            var pieces = ctx.Db.checkers_piece.Iter()
+                .Where(p => p.GameId == roomId)
+                .ToList();
+            foreach (var piece in pieces)
+            {
+                ctx.Db.checkers_piece.PieceId.Delete(piece.PieceId);
+            }
+
+            // Delete game record (if exists)
+            var game = ctx.Db.game.GameId.Find(roomId);
+            if (game.HasValue)
+            {
+                ctx.Db.game.GameId.Delete(roomId);
+            }
+
+            // Delete the room itself
+            ctx.Db.game_room.RoomId.Delete(roomId);
+        }
+
+        if (roomsToDelete.Count > 0)
+        {
+            Log.Info($"Cleaned up {roomsToDelete.Count} old rooms");
+        }
+    }
+
+    // Mark a notification as read
+    [Reducer]
+    public static void MarkNotificationAsRead(ReducerContext ctx, uint notificationId)
+    {
+        var notification = ctx.Db.notification.NotificationId.Find(notificationId);
+        if (!notification.HasValue)
+        {
+            throw new Exception("Notification not found");
+        }
+
+        // Verify the notification belongs to the caller
+        if (notification.Value.UserId != ctx.Sender)
+        {
+            throw new Exception("You can only mark your own notifications as read");
+        }
+
+        // Update the notification
+        var updated = notification.Value;
+        updated.IsRead = true;
+        ctx.Db.notification.NotificationId.Update(updated);
+    }
+
+    // Delete a notification
+    [Reducer]
+    public static void DeleteNotification(ReducerContext ctx, uint notificationId)
+    {
+        var notification = ctx.Db.notification.NotificationId.Find(notificationId);
+        if (!notification.HasValue)
+        {
+            throw new Exception("Notification not found");
+        }
+
+        // Verify the notification belongs to the caller
+        if (notification.Value.UserId != ctx.Sender)
+        {
+            throw new Exception("You can only delete your own notifications");
+        }
+
+        ctx.Db.notification.NotificationId.Delete(notificationId);
     }
 
     // Internal function to start a game when 2 players are ready
@@ -400,6 +753,13 @@ public static partial class Module
         var updatedRoom = room.Value;
         updatedRoom.Status = GameStatus.InProgress;
         ctx.Db.game_room.RoomId.Update(updatedRoom);
+
+        // Create notifications for both players
+        CreateNotification(ctx, player1, NotificationType.GameStarted, $"Game started in {room.Value.RoomName}! You play as Red.", roomId);
+        CreateNotification(ctx, player2, NotificationType.GameStarted, $"Game started in {room.Value.RoomName}! You play as Black.", roomId);
+
+        // Notify whose turn it is
+        CreateNotification(ctx, player1, NotificationType.YourTurn, "It's your turn! You're playing Red.", roomId);
 
         Log.Info($"Game started in room {roomId}");
     }
@@ -559,6 +919,11 @@ public static partial class Module
             Timestamp = ctx.Timestamp
         });
 
+        // Update room activity timestamp
+        var updatedRoomForActivity = room.Value;
+        updatedRoomForActivity.LastActivityAt = ctx.Timestamp;
+        ctx.Db.game_room.RoomId.Update(updatedRoomForActivity);
+
         // Check for multi-jump
         bool hasMoreCaptures = false;
         if (game.Value.MultiJump && validation.IsCapture)
@@ -579,11 +944,36 @@ public static partial class Module
                 var updatedRoom = room.Value;
                 updatedRoom.Status = GameStatus.Finished;
                 ctx.Db.game_room.RoomId.Update(updatedRoom);
+
+                // Update player stats for both players
+                var moves = ctx.Db.move_history.Iter()
+                    .Where(m => m.GameId == gameId)
+                    .ToList();
+
+                var winner = ctx.Sender;
+                var loser = (winner == updatedGame.Player1) ? updatedGame.Player2 : updatedGame.Player1;
+
+                var winnerMoves = (uint)moves.Count(m => m.Player == winner);
+                var loserMoves = (uint)moves.Count(m => m.Player == loser);
+                var winnerCaptures = (uint)moves.Count(m => m.Player == winner && m.WasCapture);
+                var loserCaptures = (uint)moves.Count(m => m.Player == loser && m.WasCapture);
+
+                UpdatePlayerStats(ctx, winner, won: true, draw: false, winnerMoves, winnerCaptures);
+                UpdatePlayerStats(ctx, loser, won: false, draw: false, loserMoves, loserCaptures);
+
+                // Notify both players of game end
+                var opponent = loser;
+                CreateNotification(ctx, ctx.Sender, NotificationType.GameFinished, "Congratulations! You won the game!", gameId);
+                CreateNotification(ctx, opponent, NotificationType.GameFinished, "Game over. You lost.", gameId);
             }
             else
             {
                 // Switch turns
-                updatedGame.CurrentTurn = (updatedGame.CurrentTurn == updatedGame.Player1) ? updatedGame.Player2 : updatedGame.Player1;
+                var nextPlayer = (updatedGame.CurrentTurn == updatedGame.Player1) ? updatedGame.Player2 : updatedGame.Player1;
+                updatedGame.CurrentTurn = nextPlayer;
+
+                // Notify next player it's their turn
+                CreateNotification(ctx, nextPlayer, NotificationType.YourTurn, "It's your turn!", gameId);
             }
 
             ctx.Db.game.GameId.Update(updatedGame);

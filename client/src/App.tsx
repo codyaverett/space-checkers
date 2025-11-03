@@ -1,8 +1,9 @@
 import { useState, useEffect, useRef } from 'react';
 import { RoomLobby } from './components/RoomLobby';
 import { GameRoom } from './components/GameRoom';
+import { Notifications } from './components/Notifications';
 import './styles.css';
-import { DbConnection, GameRoom as GameRoomType, Game, CheckersPiece, RoomMember, MoveHistory } from './module';
+import { DbConnection, GameRoom as GameRoomType, Game, CheckersPiece, RoomMember, MoveHistory, Notification, PlayerStats } from './index';
 
 const SPACETIME_URL = 'ws://127.0.0.1:3000';
 const DATABASE_NAME = 'checkers-game';
@@ -21,6 +22,8 @@ function App() {
   const [pieces, setPieces] = useState<CheckersPiece[]>([]);
   const [moves, setMoves] = useState<MoveHistory[]>([]);
   const [games, setGames] = useState<Game[]>([]);
+  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [playerStats, setPlayerStats] = useState<PlayerStats[]>([]);
 
   // Initialize SpacetimeDB connection
   useEffect(() => {
@@ -84,6 +87,8 @@ function App() {
             setMembers(Array.from(db.roomMember.iter()));
             setPieces(Array.from(db.checkersPiece.iter()));
             setMoves(Array.from(db.moveHistory.iter()));
+            setNotifications(Array.from(db.notification.iter()));
+            setPlayerStats(Array.from(db.playerStats.iter()));
             console.log('✅ Data loaded and state updated');
           } catch (error) {
             console.error('❌ Error loading data:', error);
@@ -218,6 +223,45 @@ function App() {
                 });
               }
 
+              if (ctx.db?.notification) {
+                ctx.db.notification.onInsert((insertCtx, notification) => {
+                  console.log('🔔 Notification inserted:', notification);
+                  setNotifications(prev => {
+                    if (prev.find(n => n.notificationId === notification.notificationId)) return prev;
+                    return [...prev, notification];
+                  });
+                });
+
+                ctx.db.notification.onUpdate((updateCtx, oldNotification, newNotification) => {
+                  console.log('📝 Notification updated:', newNotification);
+                  setNotifications(prev => prev.map(n =>
+                    n.notificationId === newNotification.notificationId ? newNotification : n
+                  ));
+                });
+
+                ctx.db.notification.onDelete((deleteCtx, notification) => {
+                  console.log('🗑️ Notification deleted:', notification);
+                  setNotifications(prev => prev.filter(n => n.notificationId !== notification.notificationId));
+                });
+              }
+
+              if (ctx.db?.playerStats) {
+                ctx.db.playerStats.onInsert((insertCtx, stats) => {
+                  console.log('📊 Player stats inserted:', stats);
+                  setPlayerStats(prev => {
+                    if (prev.find(s => s.playerId.toHexString() === stats.playerId.toHexString())) return prev;
+                    return [...prev, stats];
+                  });
+                });
+
+                ctx.db.playerStats.onUpdate((updateCtx, oldStats, newStats) => {
+                  console.log('📊 Player stats updated:', newStats);
+                  setPlayerStats(prev => prev.map(s =>
+                    s.playerId.toHexString() === newStats.playerId.toHexString() ? newStats : s
+                  ));
+                });
+              }
+
               // Set up reducer event listeners for error handling
               if (dbConn.reducers) {
                 dbConn.reducers.onJoinRoom((ctx, roomId, password) => {
@@ -247,8 +291,8 @@ function App() {
 
               console.log('✅ Event handlers set up successfully');
             })
-            .onError((ctx, error) => {
-              console.error('❌ Subscription error:', error);
+            .onError((ctx) => {
+              console.error('❌ Subscription error');
               console.error('Error context:', ctx);
             })
             .subscribeToAllTables();
@@ -354,6 +398,65 @@ function App() {
     console.log('Set timeout with key:', timeoutKey);
   };
 
+  const handleJoinAsSpectator = (roomId: number, password: string, onError: (error: string) => void, onSuccess: () => void) => {
+    if (password && connection && identity) {
+      console.log(`👁️ Joining room ${roomId} as spectator...`);
+
+      // Check if user is already in THIS specific room
+      const myMembershipInThisRoom = members.find(m =>
+        m.playerIdentity.toHexString() === identity && m.roomId === roomId
+      );
+
+      if (myMembershipInThisRoom) {
+        console.log(`✓ Already in room ${roomId}, switching view`);
+        setCurrentRoomId(roomId);
+        onSuccess();
+        return;
+      }
+
+      // Check if user is in a DIFFERENT room
+      const myMembershipElsewhere = members.find(m =>
+        m.playerIdentity.toHexString() === identity && m.roomId !== roomId
+      );
+
+      if (myMembershipElsewhere) {
+        console.log(`⚠️ In room ${myMembershipElsewhere.roomId}, leaving first...`);
+        // Leave current room first
+        connection.reducers.leaveRoom(myMembershipElsewhere.roomId);
+        // Wait a bit for leave to complete
+        setTimeout(() => {
+          tryJoinAsSpectator(roomId, password, onError, onSuccess);
+        }, 500);
+      } else {
+        console.log(`✓ Not in any room, joining as spectator directly`);
+        tryJoinAsSpectator(roomId, password, onError, onSuccess);
+      }
+    }
+  };
+
+  const tryJoinAsSpectator = (roomId: number, password: string, onError: (error: string) => void, onSuccess: () => void) => {
+    console.log(`👁️ Attempting spectator join to room ${roomId}...`);
+
+    // Store pending join info
+    pendingJoinRef.current = { roomId, onError, onSuccess };
+
+    connection?.reducers.joinAsSpectator(roomId, password);
+
+    // Set a timeout - if we don't get a member insert event in 3 seconds, assume it failed
+    const timeoutKey = `joinTimeout_${roomId}`;
+    const timeout = setTimeout(() => {
+      if (pendingJoinRef.current && pendingJoinRef.current.roomId === roomId) {
+        console.error('❌ Spectator join timed out - likely invalid password');
+        const errorCallback = pendingJoinRef.current.onError;
+        pendingJoinRef.current = null;
+        errorCallback('❌ Invalid password');
+      }
+    }, 3000);
+
+    // Store timeout so we can clear it if join succeeds
+    (window as any)[timeoutKey] = timeout;
+  };
+
   const handleLeaveRoom = () => {
     if (currentRoomId !== null && connection) {
       connection.reducers.leaveRoom(currentRoomId);
@@ -361,19 +464,98 @@ function App() {
     }
   };
 
+  const handleDeleteRoom = (roomId: number) => {
+    if (connection) {
+      console.log(`🗑️ Deleting room ${roomId}...`);
+      try {
+        connection.reducers.deleteRoom(roomId);
+        console.log('✅ Delete room reducer called');
+      } catch (err: any) {
+        console.error('❌ Error deleting room:', err);
+      }
+    }
+  };
+
+  const handleNotificationClick = (notification: Notification) => {
+    console.log('🔔 Notification clicked:', notification);
+
+    // If notification has a roomId, navigate to that room
+    if (notification.roomId) {
+      const room = rooms.find(r => r.roomId === notification.roomId);
+      if (room) {
+        // Check if already in the room
+        const alreadyInRoom = currentRoomId === notification.roomId;
+        if (!alreadyInRoom) {
+          // Check if user is a member of this room
+          const isMember = members.find(
+            m => m.roomId === notification.roomId && m.playerIdentity.toHexString() === identity
+          );
+
+          if (isMember) {
+            // Already a member, just navigate
+            setCurrentRoomId(notification.roomId);
+          } else {
+            // Not a member, go to lobby so they can see the room
+            setCurrentRoomId(null);
+          }
+        }
+      }
+    }
+  };
+
+  // Periodic cleanup of old rooms
+  useEffect(() => {
+    if (!connection) return;
+
+    // Initial cleanup
+    console.log('🧹 Running initial cleanup...');
+    try {
+      connection.reducers.cleanupOldRooms();
+    } catch (err: any) {
+      console.error('❌ Error in initial cleanup:', err);
+    }
+
+    // Set up periodic cleanup every 5 minutes
+    const cleanupInterval = setInterval(() => {
+      console.log('🧹 Running periodic cleanup...');
+      try {
+        connection.reducers.cleanupOldRooms();
+      } catch (err: any) {
+        console.error('❌ Error in periodic cleanup:', err);
+      }
+    }, 5 * 60 * 1000); // 5 minutes
+
+    return () => {
+      clearInterval(cleanupInterval);
+    };
+  }, [connection]);
+
   return (
     <div className="app">
       <div className="container">
-        <h1>🎮 SpacetimeDB Checkers</h1>
+        <div className="app-header">
+          <h1>🎮 SpacetimeDB Checkers</h1>
 
-        <div className={`connection-status ${connected ? 'connected' : 'disconnected'}`}>
-          {connected ? (
-            <>
-              ✅ Connected • Identity: {identity?.substring(0, 8)}...
-            </>
-          ) : (
-            <>⏳ Connecting to SpacetimeDB...</>
-          )}
+          <div className="app-header-right">
+            {connected && connection && identity && (
+              <Notifications
+                connection={connection}
+                notifications={notifications}
+                currentUserIdentity={identity}
+                onNotificationClick={handleNotificationClick}
+              />
+            )}
+
+            <div className={`connection-status ${connected ? 'connected' : 'disconnected'}`}>
+              {connected ? (
+                <>
+                  ✅ Connected • Identity: {identity?.substring(0, 8)}...
+                </>
+              ) : (
+                <>⏳ Connecting to SpacetimeDB...</>
+              )}
+            </div>
+          </div>
         </div>
 
         {!connected || !connection ? (
@@ -390,7 +572,11 @@ function App() {
             connection={connection}
             rooms={rooms}
             members={members}
+            playerStats={playerStats}
+            currentUserIdentity={identity || ''}
             onJoinRoom={handleJoinRoom}
+            onJoinAsSpectator={handleJoinAsSpectator}
+            onDeleteRoom={handleDeleteRoom}
             joinError={joinError}
             onClearJoinError={() => setJoinError(null)}
           />
