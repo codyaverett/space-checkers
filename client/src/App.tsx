@@ -5,8 +5,27 @@ import { Notifications } from './components/Notifications';
 import './styles.css';
 import { DbConnection, GameRoom as GameRoomType, Game, CheckersPiece, RoomMember, MoveHistory, Notification, PlayerStats } from './index';
 
-const SPACETIME_URL = 'ws://127.0.0.1:3000';
-const DATABASE_NAME = 'checkers-game';
+// Dynamically construct WebSocket URL based on current page URL
+const getWebSocketURL = () => {
+  const envUrl = import.meta.env.VITE_SPACETIME_URI;
+
+  // If env variable is set and not empty, use it
+  if (envUrl && envUrl.trim() !== '') {
+    return envUrl;
+  }
+
+  // Otherwise, construct dynamically from window.location
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const host = window.location.host;
+  const path = '/space-checkers';
+
+  return `${protocol}//${host}${path}`;
+};
+
+const SPACETIME_URL = getWebSocketURL();
+const DATABASE_NAME = import.meta.env.VITE_MODULE_NAME || 'checkers-game';
+
+console.log('🔌 SpacetimeDB WebSocket URL:', SPACETIME_URL);
 
 function App() {
   const [connected, setConnected] = useState(false);

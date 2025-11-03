@@ -124,15 +124,59 @@ pnpm dev
 
 The client will be available at `http://localhost:5173`.
 
+## Deployment
+
+For production deployment with HTTPS and public access:
+
+### Option 1: Tailscale Funnel (Recommended)
+
+Expose your app to the public internet using Tailscale Funnel with automatic HTTPS:
+
+1. **Setup nginx** - Configure nginx as a reverse proxy (see `nginx.conf`)
+2. **Enable Tailscale Funnel** - Expose port 80 publicly:
+   ```bash
+   sudo tailscale funnel 80 on
+   ```
+3. **Access your app** - Visit `https://your-machine.your-tailnet.ts.net/space-checkers/`
+
+📚 **Detailed guides:**
+- [docs/TAILSCALE_CONFIG.md](docs/TAILSCALE_CONFIG.md) - Complete Tailscale setup
+- [docs/NGINX_DEPLOYMENT.md](docs/NGINX_DEPLOYMENT.md) - nginx configuration guide
+- [docs/WEBSOCKET_TROUBLESHOOTING.md](docs/WEBSOCKET_TROUBLESHOOTING.md) - WebSocket debugging
+
+### Option 2: Traditional HTTPS
+
+For traditional deployment without Tailscale:
+
+1. Configure nginx with SSL certificates
+2. Ensure WebSocket proxying is configured for `/v1/` path
+3. Set up firewall rules for ports 80 and 443
+
+See [docs/NGINX_DEPLOYMENT.md](docs/NGINX_DEPLOYMENT.md) for details.
+
 ## Project Structure
 
 ```
-spacegame/
+space-checkers/
 ├── Makefile                     # Self-documented build automation
 ├── README.md                    # Full documentation
 ├── QUICKSTART.md               # Quick start guide
 ├── IMPLEMENTATION_NOTES.md     # Technical implementation details
+├── nginx.conf                  # nginx configuration template
 ├── .gitignore                  # Git ignore rules
+│
+├── docs/                        # Documentation
+│   ├── TAILSCALE_CONFIG.md     # Tailscale Funnel setup guide
+│   ├── WEBSOCKET_TROUBLESHOOTING.md  # WebSocket debugging guide
+│   ├── NGINX_DEPLOYMENT.md     # nginx deployment guide
+│   └── PUBLISH_MODULE.md       # Module publishing guide
+│
+├── scripts/                     # Helper scripts
+│   ├── deploy-nginx.sh         # Deploy nginx configuration
+│   ├── debug-websocket.sh      # WebSocket debugging
+│   ├── fix-websocket.sh        # WebSocket fixes
+│   ├── test-access.sh          # Test access
+│   └── test-connection.sh      # Test SpacetimeDB connection
 │
 ├── server/                      # SpacetimeDB C# Module
 │   ├── src/
