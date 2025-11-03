@@ -39,3 +39,8 @@ client/src/module_bindings/
 
 # OS
 Thumbs.db
+
+# SSL/TLS Certificates (sensitive)
+*.crt
+*.key
+*.pem
